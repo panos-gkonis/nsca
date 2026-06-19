@@ -6,9 +6,11 @@ These tests are designed to make sure that the Nagios daemon can start up
 and accept messages by comparing the output in the dummy nagios.cmd file with
 the sent data.
 
-There are 3 tests at the moment:
+There are 4 tests at the moment:
 
     * basic - just sends a few passive checks and makes sure that the nagios.cmd file receives them
+
+    * 3des - runs the same as basic, but with 3DES encryption and a configured password
 
     * multiple - runs the same as basic, but several times to check the daemon can handle multiple requests
 
@@ -21,8 +23,7 @@ You will need to have the following CPAN modules installed:
 
 Test::More
 Class::Struct
-Clone
-Parallel::Forker
+Parallel::Forker (optional; required only for simultaneous.t)
 
 
 Running the Tests

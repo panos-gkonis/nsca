@@ -26,14 +26,13 @@ my $data = [
 	["host-batman", "another service", 3, "Unknown - the only way to travel"],
 	];
 
-foreach my $type qw(--single --daemon) {
+foreach my $type (qw(--single --daemon)) {
 	my $nsca = NSCATest->new( config => "basic" );
 
 	$nsca->start($type);
 	$nsca->send($data);
-	sleep 1;		# Need to wait for --daemon to finish processing
 
-	my $output = $nsca->read_cmd;
+	my $output = $nsca->wait_cmd_count(scalar @$data);
 	is_deeply($data, $output, "Got all data as expected");
 
 	$nsca->stop;

@@ -194,14 +194,108 @@ fi
 
 dnl Did we find the mcrypt library?
 if test x$MCRYPTLIBFOUND = xnope; then
+	OPENSSLFOUND=nope
+	openssl_save_CFLAGS="$CFLAGS"
+	openssl_save_LDFLAGS="$LDFLAGS"
+	openssl_save_LIBS="$LIBS"
+	OPENSSL_CFLAGS=""
+	OPENSSL_LIBS="-lcrypto"
+
+	AC_MSG_CHECKING(for OpenSSL DES/3DES fallback support)
+	if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists openssl; then
+		OPENSSL_CFLAGS=`pkg-config --cflags openssl`
+		OPENSSL_LIBS=`pkg-config --libs openssl`
+	fi
+
+	CFLAGS="${CFLAGS} ${OPENSSL_CFLAGS}"
+	LIBS="${OPENSSL_LIBS} ${LIBS}"
+
+	AC_LINK_IFELSE([AC_LANG_PROGRAM([[
+#include <openssl/evp.h>
+#include <openssl/provider.h>
+		]], [[
+EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
+EVP_CIPHER *cipher = EVP_CIPHER_fetch(NULL, "DES-CFB8", NULL);
+OSSL_PROVIDER *provider = OSSL_PROVIDER_load(NULL, "legacy");
+int outlen = 0;
+EVP_CipherInit_ex(ctx, cipher, NULL, NULL, NULL, 1);
+EVP_CipherUpdate(ctx, NULL, &outlen, NULL, 0);
+EVP_CIPHER_get_iv_length(cipher);
+EVP_CIPHER_get_key_length(cipher);
+EVP_CIPHER_free(cipher);
+EVP_CIPHER_CTX_free(ctx);
+OSSL_PROVIDER_unload(provider);
+		]])], [
+		if test "$cross_compiling" = yes; then
+			OPENSSLFOUND=yep
+			AC_MSG_RESULT(yes)
+			AC_MSG_WARN([cross compiling: assuming OpenSSL legacy provider supplies DES-CFB8 and DES-EDE3-CFB8 at runtime])
+		else
+			AC_RUN_IFELSE([AC_LANG_PROGRAM([[
+#include <openssl/evp.h>
+#include <openssl/provider.h>
+				]], [[
+OSSL_PROVIDER *default_provider = OSSL_PROVIDER_load(NULL, "default");
+OSSL_PROVIDER *legacy_provider = OSSL_PROVIDER_load(NULL, "legacy");
+EVP_CIPHER *des = NULL;
+EVP_CIPHER *tdes = NULL;
+int ok = 1;
+
+if(legacy_provider == NULL)
+	ok = 0;
+
+if(ok) {
+	des = EVP_CIPHER_fetch(NULL, "DES-CFB8", NULL);
+	tdes = EVP_CIPHER_fetch(NULL, "DES-EDE3-CFB8", NULL);
+	if(des == NULL || tdes == NULL)
+		ok = 0;
+}
+
+EVP_CIPHER_free(des);
+EVP_CIPHER_free(tdes);
+if(legacy_provider != NULL)
+	OSSL_PROVIDER_unload(legacy_provider);
+if(default_provider != NULL)
+	OSSL_PROVIDER_unload(default_provider);
+
+return ok ? 0 : 1;
+				]])], [
+				OPENSSLFOUND=yep
+				AC_MSG_RESULT(yes)
+			], [
+				AC_MSG_RESULT(no)
+			])
+		fi
+	], [
+		AC_MSG_RESULT(no)
+	])
+
+	if test x$OPENSSLFOUND = xyep; then
+		CFLAGS="${openssl_save_CFLAGS} -DHAVE_OPENSSL ${OPENSSL_CFLAGS}"
+		LDFLAGS="$openssl_save_LDFLAGS"
+		LIBS="${OPENSSL_LIBS} ${openssl_save_LIBS}"
+		AC_DEFINE(HAVE_OPENSSL,[1],[Have OpenSSL fallback crypto])
+	else
+		CFLAGS="$openssl_save_CFLAGS"
+		LDFLAGS="$openssl_save_LDFLAGS"
+		LIBS="$openssl_save_LIBS"
+	fi
+
 	echo ""
 	echo ""
 	echo "**************************************************************"
 	echo "MCRYPT LIBRARY (libmcrypt) COULD NOT BE LOCATED..."
 	echo ""
-	echo "The mcrypt library could not be located on your system.  This"
-	echo "means that you will NOT be able to use any crypto algorithms"
-	echo "in the NSCA client or daemon."
+	if test x$OPENSSLFOUND = xyep; then
+		echo "The mcrypt library could not be located on your system."
+		echo "OpenSSL DES and 3DES support was found, so those methods"
+		echo "will be available in the NSCA client and daemon."
+	else
+		echo "The mcrypt library could not be located on your system, and"
+		echo "required OpenSSL DES/3DES support was not found.  This means"
+		echo "that you will NOT be able to use DES/3DES or other mcrypt crypto algorithms"
+		echo "in the NSCA client or daemon."
+	fi
 	echo ""
 	echo "Read the SECURITY text file for more information on why"
 	echo "encryption is important to ensuring that the NSCA daemon is"
@@ -294,4 +388,3 @@ echo ""
 echo "Review the options above for accuracy.  If they look okay,"
 echo "type 'make all' to compile the NSCA daemon and client."
 echo ""
-

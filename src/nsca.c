@@ -105,7 +105,7 @@ int main(int argc, char **argv){
                 printf("Last Modified: %s\n",MODIFICATION_DATE);
                 printf("License: GPL v2\n");
                 printf("Encryption Routines: ");
-#ifdef HAVE_LIBMCRYPT
+#if defined(HAVE_LIBMCRYPT) || defined(HAVE_OPENSSL)
                 printf("AVAILABLE");
 #else
                 printf("NOT AVAILABLE");
@@ -441,9 +441,12 @@ static int read_config_file(char *filename){
                         case ENCRYPT_NONE:
                         case ENCRYPT_XOR:
                                 break;
-#ifdef HAVE_LIBMCRYPT
+#if defined(HAVE_LIBMCRYPT) || defined(HAVE_OPENSSL)
                         case ENCRYPT_DES:
                         case ENCRYPT_3DES:
+                                break;
+#endif
+#ifdef HAVE_LIBMCRYPT
                         case ENCRYPT_CAST128:
                         case ENCRYPT_CAST256:
                         case ENCRYPT_XTEA:
@@ -467,9 +470,12 @@ static int read_config_file(char *filename){
 #endif
                         default:
                                 syslog(LOG_ERR,"Invalid decryption method (%d) in config file '%s' - Line %d\n",decryption_method,filename,line);
-#ifndef HAVE_LIBMCRYPT
+#if !defined(HAVE_LIBMCRYPT) && !defined(HAVE_OPENSSL)
                                 if(decryption_method>=2)
-                                        syslog(LOG_ERR,"Daemon was not compiled with mcrypt library, so decryption is unavailable.\n");
+                                        syslog(LOG_ERR,"Daemon was not compiled with mcrypt or OpenSSL support, so decryption is unavailable.\n");
+#elif !defined(HAVE_LIBMCRYPT)
+                                if(decryption_method>=4)
+                                        syslog(LOG_ERR,"Daemon was not compiled with mcrypt library, so only DES and 3DES decryption are available.\n");
 #endif
                                 return ERROR;
                                 }

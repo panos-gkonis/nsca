@@ -33,6 +33,11 @@
 
 #include "config.h"
 
+#if defined(HAVE_OPENSSL) && !defined(HAVE_LIBMCRYPT)
+#include <openssl/evp.h>
+#include <openssl/provider.h>
+#endif
+
 struct crypt_instance {
 	char transmitted_iv[TRANSMITTED_IV_SIZE];
 #ifdef HAVE_LIBMCRYPT
@@ -44,6 +49,17 @@ struct crypt_instance {
 	int keysize;
 	char *mcrypt_algorithm;
 	char *mcrypt_mode;
+#elif defined(HAVE_OPENSSL)
+	EVP_CIPHER_CTX *ctx;
+	EVP_CIPHER *cipher;
+	OSSL_PROVIDER *default_provider;
+	OSSL_PROVIDER *legacy_provider;
+	unsigned char *key;
+	unsigned char *IV;
+	int keysize;
+	int iv_size;
+	int cipher_initialized;
+	int cipher_direction;
 #endif
         };
 

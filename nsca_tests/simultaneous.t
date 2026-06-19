@@ -14,8 +14,12 @@
 use strict;
 use NSCATest;
 use Test::More;
-use Clone qw(clone);
-use Parallel::Forker;
+
+eval {
+	require Parallel::Forker;
+	Parallel::Forker->import;
+	1;
+} or plan skip_all => "Parallel::Forker is required for simultaneous.t";
 
 my $iterations = 100;
 my $timeout = 8;
@@ -37,14 +41,14 @@ my $Fork = Parallel::Forker->new;
 $SIG{CHLD} = sub { $Fork->sig_child; };
 $SIG{TERM} = sub { $Fork->kill_tree_all('TERM') if $Fork; die "Quitting..."; };
 
-foreach my $type qw(--single --daemon) {
+foreach my $type (qw(--single --daemon)) {
 	my $expected = [];
 	my $nsca = NSCATest->new( config => "basic", timeout => $timeout );
 
 	$nsca->start($type);
 
 	for (my $i = 0; $i < $iterations; $i++) {
-		my $c = clone($data);
+		my $c = [ map { [ @$_ ] } @$data ];
 		push @$c, [ "host$i", 2, "Some unique data: ".rand() ];
 		push @$expected, @$c;
 		$Fork->schedule(
@@ -55,9 +59,7 @@ foreach my $type qw(--single --daemon) {
 	$Fork->ready_all;
 	$Fork->wait_all;
 
-	sleep 1;		# Need to wait for --daemon to finish processing
-
-	my $output = $nsca->read_cmd;
+	my $output = $nsca->wait_cmd_count(scalar @$expected, $timeout);
 
 	is( scalar @$output, scalar @$expected, "Got all ".scalar @$expected." packets of data" );
 	is_deeply_sorted( $output, $expected, "All data as expected" );
@@ -71,4 +73,3 @@ sub is_deeply_sorted {
 	my $a = [ sort map { join(";", map { $_ } @$_) } @$against ];
 	is_deeply($e, $a, $text);
 }
-

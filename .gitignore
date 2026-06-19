@@ -1,6 +1,7 @@
 Makefile
 config.log
 config.status
+configure
 init-script
 autom4te.cache/
 include/config.h

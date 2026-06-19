@@ -94,7 +94,7 @@ int main(int argc, char **argv){
 		printf("Last Modified: %s\n",MODIFICATION_DATE);
 		printf("License: GPL v2\n");
 		printf("Encryption Routines: ");
-#ifdef HAVE_LIBMCRYPT
+#if defined(HAVE_LIBMCRYPT) || defined(HAVE_OPENSSL)
 		printf("AVAILABLE");
 #else
 		printf("NOT AVAILABLE");
@@ -628,11 +628,13 @@ int read_config_file(char *filename){
 			case ENCRYPT_XOR:
 				break;
 
-#ifdef HAVE_LIBMCRYPT
+#if defined(HAVE_LIBMCRYPT) || defined(HAVE_OPENSSL)
 			case ENCRYPT_DES:
 				break;
 			case ENCRYPT_3DES:
 				break;
+#endif
+#ifdef HAVE_LIBMCRYPT
 			case ENCRYPT_CAST128:
 				break;
 			case ENCRYPT_CAST256:
@@ -674,9 +676,12 @@ int read_config_file(char *filename){
 #endif
 			default:
 				printf("Invalid encryption method (%d) in config file '%s' - Line %d\n",encryption_method,filename,line);
-#ifndef HAVE_LIBMCRYPT
+#if !defined(HAVE_LIBMCRYPT) && !defined(HAVE_OPENSSL)
 				if(encryption_method>=2)
-					printf("Client was not compiled with mcrypt library, so encryption is unavailable.\n");
+					printf("Client was not compiled with mcrypt or OpenSSL support, so encryption is unavailable.\n");
+#elif !defined(HAVE_LIBMCRYPT)
+				if(encryption_method>=4)
+					printf("Client was not compiled with mcrypt library, so only DES and 3DES encryption are available.\n");
 #endif
 				return ERROR;
 			}

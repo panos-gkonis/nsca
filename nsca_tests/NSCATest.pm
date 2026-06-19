@@ -61,7 +61,7 @@ sub send {
 sub send_cmd {
 	my ($self) = @_;
 	my $timeout = $self->timeout || 2;
-	return "../src/send_nsca -to $timeout -p 56677 -H localhost -c send_".$self->config.".cfg";
+	return "../src/send_nsca -to $timeout -p 56677 -H localhost -c send_".$self->config.".cfg -ds 0x0a";
 }
 
 sub read_cmd {
@@ -69,6 +69,20 @@ sub read_cmd {
 	$file ||= "var/nagios.cmd";
 	my $fh = IO::File->new($file) or die "Can't open $file";
 	$self->process_data($fh);
+}
+
+sub wait_cmd_count {
+	my ($self, $count, $timeout) = @_;
+	$timeout ||= 5;
+
+	my $output = [];
+	my $end = time + $timeout;
+	while(time <= $end) {
+		eval { $output = $self->read_cmd; };
+		return $output if scalar @$output >= $count;
+		select undef, undef, undef, 0.1;
+	}
+	return $output;
 }
 
 sub process_data {

@@ -41,6 +41,9 @@ static volatile sig_atomic_t mcrypt_initialized=FALSE;
 #endif
 
 static void generate_transmitted_iv(char *transmitted_iv);
+#if defined(HAVE_OPENSSL) && !defined(HAVE_LIBMCRYPT)
+static int openssl_cipher_init(struct crypt_instance *CI,int encrypt);
+#endif
 
 /* build the crc table - must be called before calculating the crc value */
 void generate_crc32_table(void){
@@ -86,6 +89,9 @@ int encrypt_init(char *password,int encryption_method,char *received_iv,struct c
 #ifdef HAVE_LIBMCRYPT
         int i;
         int iv_size;
+#elif defined(HAVE_OPENSSL)
+        int i;
+        const char *cipher_name=NULL;
 #endif
         struct crypt_instance *CI;
 
@@ -110,6 +116,17 @@ int encrypt_init(char *password,int encryption_method,char *received_iv,struct c
         CI->keysize=7;                          /* default to 56 bit key length */
         CI->mcrypt_mode="cfb";                  /* CFB = 8-bit cipher-feedback mode */
         CI->mcrypt_algorithm="unknown";
+#elif defined(HAVE_OPENSSL)
+        CI->ctx=NULL;
+        CI->cipher=NULL;
+        CI->default_provider=NULL;
+        CI->legacy_provider=NULL;
+        CI->key=NULL;
+        CI->IV=NULL;
+        CI->keysize=0;
+        CI->iv_size=0;
+        CI->cipher_initialized=FALSE;
+        CI->cipher_direction=-1;
 #endif
 
         /* XOR or no encryption */
@@ -238,6 +255,66 @@ int encrypt_init(char *password,int encryption_method,char *received_iv,struct c
         /* initialize encryption buffers */
         mcrypt_generic_init(CI->td,CI->key,CI->keysize,CI->IV);
         mcrypt_initialized=TRUE;
+#elif defined(HAVE_OPENSSL)
+        switch(encryption_method){
+        case ENCRYPT_DES:
+                cipher_name="DES-CFB8";
+                break;
+        case ENCRYPT_3DES:
+                cipher_name="DES-EDE3-CFB8";
+                break;
+        default:
+                syslog(LOG_ERR,"Unsupported OpenSSL encryption method '%d'",encryption_method);
+                return ERROR;
+                }
+
+        CI->default_provider=OSSL_PROVIDER_load(NULL,"default");
+        CI->legacy_provider=OSSL_PROVIDER_load(NULL,"legacy");
+        if(CI->legacy_provider==NULL){
+                syslog(LOG_ERR,"Could not load OpenSSL legacy provider for DES/3DES support");
+                return ERROR;
+                }
+
+        CI->cipher=EVP_CIPHER_fetch(NULL,cipher_name,NULL);
+        if(CI->cipher==NULL){
+                syslog(LOG_ERR,"Could not fetch OpenSSL cipher '%s'",cipher_name);
+                return ERROR;
+                }
+
+        CI->iv_size=EVP_CIPHER_get_iv_length(CI->cipher);
+        if(CI->iv_size>TRANSMITTED_IV_SIZE){
+                syslog(LOG_ERR,"IV size for OpenSSL cipher exceeds limits");
+                return ERROR;
+                }
+
+        CI->IV=(unsigned char *)malloc(CI->iv_size);
+        if(CI->IV==NULL){
+                syslog(LOG_ERR,"Could not allocate memory for IV buffer");
+                return ERROR;
+                }
+
+        for(i=0;i<CI->iv_size;i++)
+                CI->IV[i]=(unsigned char)CI->transmitted_iv[i];
+
+        CI->keysize=EVP_CIPHER_get_key_length(CI->cipher);
+        CI->key=(unsigned char *)malloc(CI->keysize);
+        if(CI->key==NULL){
+                syslog(LOG_ERR,"Could not allocate memory for encryption/decryption key");
+                return ERROR;
+                }
+        bzero(CI->key,CI->keysize);
+
+        if(CI->keysize<strlen(password))
+                strncpy((char *)CI->key,password,CI->keysize);
+        else
+                strncpy((char *)CI->key,password,strlen(password));
+
+        CI->ctx=EVP_CIPHER_CTX_new();
+        if(CI->ctx==NULL){
+                syslog(LOG_ERR,"Could not allocate OpenSSL cipher context");
+                return ERROR;
+                }
+
 #endif
 
         return OK;
@@ -262,12 +339,46 @@ void encrypt_cleanup(int encryption_method, struct crypt_instance *CI){
 		free(CI->IV);
 		CI->IV=NULL;
 		}
+#elif defined(HAVE_OPENSSL)
+        if(encryption_method!=ENCRYPT_NONE && encryption_method!=ENCRYPT_XOR){
+		if(CI->ctx!=NULL)
+			EVP_CIPHER_CTX_free(CI->ctx);
+		if(CI->cipher!=NULL)
+			EVP_CIPHER_free(CI->cipher);
+		if(CI->legacy_provider!=NULL)
+			OSSL_PROVIDER_unload(CI->legacy_provider);
+		if(CI->default_provider!=NULL)
+			OSSL_PROVIDER_unload(CI->default_provider);
+		free(CI->key);
+		CI->key=NULL;
+		free(CI->IV);
+		CI->IV=NULL;
+		}
 #endif
 
         free(CI);
 
         return;
         }
+
+
+#if defined(HAVE_OPENSSL) && !defined(HAVE_LIBMCRYPT)
+static int openssl_cipher_init(struct crypt_instance *CI,int encrypt){
+
+	if(CI->cipher_initialized==TRUE && CI->cipher_direction==encrypt)
+		return OK;
+
+	if(EVP_CipherInit_ex(CI->ctx,CI->cipher,NULL,CI->key,CI->IV,encrypt)!=1){
+		syslog(LOG_ERR,"Could not initialize OpenSSL cipher");
+		return ERROR;
+		}
+
+	CI->cipher_initialized=TRUE;
+	CI->cipher_direction=encrypt;
+
+	return OK;
+	}
+#endif
 
 
 
@@ -355,6 +466,17 @@ void encrypt_buffer(char *buffer,int buffer_size, char *password, int encryption
                 for(x=0;x<buffer_size;x++)
                         mcrypt_generic(CI->td,&buffer[x],1);
                 }
+#elif defined(HAVE_OPENSSL)
+        else{
+                int outlen=0;
+
+                if(openssl_cipher_init(CI,1)!=OK)
+                        return;
+
+                for(x=0;x<buffer_size;x++)
+                        if(EVP_CipherUpdate(CI->ctx,(unsigned char *)&buffer[x],&outlen,(unsigned char *)&buffer[x],1)!=1)
+                                return;
+                }
 #endif
 
         return;
@@ -388,6 +510,17 @@ void decrypt_buffer(char *buffer,int buffer_size, char *password, int encryption
                 /* encrypt each byte of buffer, one byte at a time (CFB mode) */
                 for(x=0;x<buffer_size;x++)
                         mdecrypt_generic(CI->td,&buffer[x],1);
+                }
+#elif defined(HAVE_OPENSSL)
+        else{
+                int outlen=0;
+
+                if(openssl_cipher_init(CI,0)!=OK)
+                        return;
+
+                for(x=0;x<buffer_size;x++)
+                        if(EVP_CipherUpdate(CI->ctx,(unsigned char *)&buffer[x],&outlen,(unsigned char *)&buffer[x],1)!=1)
+                                return;
                 }
 #endif
 

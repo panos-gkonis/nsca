@@ -14,7 +14,6 @@
 use strict;
 use NSCATest;
 use Test::More;
-use Clone qw(clone);
 
 my $iterations = 10;
 
@@ -27,11 +26,11 @@ my $data = [
 
 my $copies = [];
 for (1 .. $iterations) {
-	my $c = clone($data);
+	my $c = [ map { [ @$_ ] } @$data ];
 	push @$copies, @$c;
 }
 
-foreach my $type qw(--single --daemon) {
+foreach my $type (qw(--single --daemon)) {
 	my $nsca = NSCATest->new( config => "basic" );
 
 	$nsca->start($type);
@@ -40,9 +39,8 @@ foreach my $type qw(--single --daemon) {
 	for($i; $i < $iterations; $i++) {
 		$nsca->send($data);
 	}
-	sleep 1;		# Need to wait for --daemon to finish processing
 
-	my $output = $nsca->read_cmd;
+	my $output = $nsca->wait_cmd_count(scalar @$copies);
 
 	is_deeply( $output, $copies );
 

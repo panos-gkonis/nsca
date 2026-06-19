@@ -69,9 +69,12 @@
 #define ENCRYPT_NONE            0       /* no encryption */
 #define ENCRYPT_XOR             1       /* not really encrypted, just obfuscated */
 
-#ifdef HAVE_LIBMCRYPT
+#if defined(HAVE_LIBMCRYPT) || defined(HAVE_OPENSSL)
 #define ENCRYPT_DES             2       /* DES */
 #define ENCRYPT_3DES            3       /* 3DES or Triple DES */
+#endif
+
+#ifdef HAVE_LIBMCRYPT
 #define ENCRYPT_CAST128         4       /* CAST-128 */
 #define ENCRYPT_CAST256         5       /* CAST-256 */
 #define ENCRYPT_XTEA            6       /* xTEA */

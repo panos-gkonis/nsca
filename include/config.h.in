@@ -221,6 +221,8 @@ typedef int int32_t;
 #include <mcrypt.h>
 #endif
 
+#undef HAVE_OPENSSL
+
 #undef HAVE_DB_H
 #ifdef HAVE_DB_H
 #include <db.h>
